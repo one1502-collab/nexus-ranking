@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEXUS 积分排行榜</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<style>
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{--cyan:#00f0ff;--magenta:#ff00aa;--yellow:#ffe600;--silver:#b0b8c8;--bronze:#cd7f32;--bg-deep:#0a0a12;--bg-panel:#0d0d1a;--bg-card:#111128;--border:#1a1a3a;--text:#c8c8e0;--text-dim:#5a5a7a}
+html{font-size:14px}
+body{font-family:'Rajdhani',sans-serif;background:var(--bg-deep);color:var(--text);min-height:100vh;overflow-x:hidden}
+body::before{content:'';position:fixed;inset:0;z-index:9999;pointer-events:none;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.06) 2px,rgba(0,0,0,.06) 4px)}
+body::after{content:'';position:fixed;inset:0;z-index:-1;opacity:.05;background-image:linear-gradient(var(--cyan) 1px,transparent 1px),linear-gradient(90deg,var(--cyan) 1px,transparent 1px);background-size:60px 60px}
+#particleCanvas{position:fixed;inset:0;z-index:0;pointer-events:none}
+::-webkit-scrollbar{width:4px}::-webkit-scrollbar-track{background:var(--bg-deep)}::-webkit-scrollbar-thumb{background:var(--cyan);border-radius:2px}
+.header{padding:1rem 2rem;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);background:linear-gradient(180deg,rgba(0,240,255,.03) 0%,transparent 100%);position:relative;z-index:2}
+.header::after{content:'';position:absolute;bottom:-1px;left:0;width:100%;height:1px;background:linear-gradient(90deg,transparent,var(--cyan),var(--magenta),transparent);animation:headerGlow 4s ease-in-out infinite}
+@keyframes headerGlow{0%,100%{opacity:.3}50%{opacity:1}}
+.logo{display:flex;align-items:center;gap:.75rem}
+.logo-icon{width:40px;height:40px;border:2px solid var(--cyan);display:flex;align-items:center;justify-content:center;clip-path:polygon(15% 0%,100% 0%,85% 100%,0% 100%);background:rgba(0,240,255,.08);animation:logoPulse 3s ease-in-out infinite}
+@keyframes logoPulse{0%,100%{box-shadow:0 0 8px rgba(0,240,255,.2)}50%{box-shadow:0 0 20px rgba(0,240,255,.5)}}
+.logo-icon span{font-family:'Orbitron';font-weight:900;color:var(--cyan);font-size:1rem}
+.logo-text h1{font-family:'Orbitron';font-weight:900;font-size:1.2rem;color:#fff;letter-spacing:4px;text-shadow:0 0 15px rgba(0,240,255,.3)}
+.logo-text p{font-family:'Share Tech Mono';font-size:.6rem;color:var(--text-dim);letter-spacing:2px}
+.header-right{display:flex;align-items:center;gap:.8rem}
+.role-badge{font-family:'Share Tech Mono';font-size:.65rem;padding:.25rem .7rem;border:1px solid;border-radius:3px;letter-spacing:1px}
+.role-admin{border-color:var(--magenta);color:var(--magenta)}
+.role-group{border-color:var(--cyan);color:var(--cyan)}
+.role-viewer{border-color:var(--text-dim);color:var(--text-dim)}
+.btn{font-family:'Rajdhani';font-weight:600;font-size:.85rem;padding:.45rem 1.1rem;border:1px solid var(--border);background:rgba(255,255,255,.03);color:var(--text);cursor:pointer;letter-spacing:1px;transition:all .2s;outline:none;clip-path:polygon(6px 0%,100% 0%,calc(100% - 6px) 100%,0% 100%)}
+.btn:hover{border-color:var(--cyan);color:var(--cyan);background:rgba(0,240,255,.05)}
+.btn-primary{border-color:var(--cyan);color:var(--cyan);background:rgba(0,240,255,.08)}
+.btn-primary:hover{background:rgba(0,240,255,.15);box-shadow:0 0 15px rgba(0,240,255,.3);transform:translateY(-1px)}
+.btn:active{transform:scale(.96)}
+.btn-danger{border-color:#ff3355;color:#ff3355}
+.btn-danger:hover{background:rgba(255,51,85,.12)}
+.btn-sm{padding:.3rem .7rem;font-size:.75rem}
+.container{display:flex;min-height:calc(100vh - 60px);position:relative;z-index:1}
+.sidebar{width:280px;min-width:280px;border-right:1px solid var(--border);background:rgba(13,13,26,.92);backdrop-filter:blur(8px);display:flex;flex-direction:column}
+.main{flex:1;padding:2rem 2.5rem;overflow-y:auto;display:flex;flex-direction:column;align-items:center}
+.sidebar-header{padding:.8rem 1rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+.sidebar-header h2{font-family:'Orbitron';font-size:.75rem;color:var(--cyan);letter-spacing:2px}
+.group-list{flex:1;overflow-y:auto;padding:.3rem 0}
+.group-item{padding:.6rem 1rem;cursor:pointer;transition:all .2s;display:flex;align-items:center;justify-content:space-between;border-left:3px solid transparent;position:relative;overflow:hidden}
+.group-item::before{content:'';position:absolute;top:0;left:-100%;width:100%;height:100%;background:linear-gradient(90deg,transparent,rgba(0,240,255,.04),transparent);transition:left .5s ease}
+.group-item:hover::before{left:100%}
+.group-item:hover{background:rgba(0,240,255,.05);border-left-color:var(--cyan)}
+.group-item.active{background:rgba(0,240,255,.08);border-left-color:var(--cyan)}
+.group-item.locked{opacity:.5;cursor:not-allowed}
+.group-item .name{font-weight:600;font-size:.9rem;color:var(--text)}
+.group-item .score-tag{font-family:'Orbitron';font-size:.7rem;color:var(--cyan)}
+.group-item .lock-icon{font-size:.7rem;color:var(--text-dim)}
+.group-actions{display:flex;gap:.2rem;opacity:0;transition:opacity .15s}
+.group-item:hover .group-actions{opacity:1}
+.group-actions button{background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:.75rem;padding:.1rem .25rem;transition:color .15s}
+.group-actions button:hover{color:var(--cyan)}
+.group-actions button.del:hover{color:#ff3355}
+.sidebar-section{padding:.6rem 1rem;font-family:'Share Tech Mono';font-size:.65rem;color:var(--text-dim);letter-spacing:2px;border-bottom:1px solid var(--border);border-top:1px solid var(--border);background:rgba(0,240,255,.02)}
+.member-panel{background:rgba(0,0,0,.25);border-left:3px solid var(--cyan);padding:.5rem .8rem;animation:fadeIn .25s ease}
+.podium-section{width:100%;max-width:700px;margin-bottom:2rem;position:relative}
+.podium-title{font-family:'Orbitron';font-size:.75rem;color:var(--text-dim);letter-spacing:3px;text-align:center;margin-bottom:2rem;text-transform:uppercase;position:relative}
+.podium-title::before,.podium-title::after{content:'';position:absolute;top:50%;height:1px;width:80px}
+.podium-title::before{right:calc(50% + 100px);background:linear-gradient(90deg,transparent,var(--cyan))}
+.podium-title::after{left:calc(50% + 100px);background:linear-gradient(90deg,var(--cyan),transparent)}
+.podium-wrap{display:flex;align-items:flex-end;justify-content:center;gap:0;padding:0 1rem}
+.podium-slot{display:flex;flex-direction:column;align-items:center;position:relative;transition:transform .3s ease}
+.podium-slot:hover{transform:translateY(-6px)}
+.podium-slot .team-name{font-family:'Orbitron';font-weight:700;font-size:1rem;color:#fff;margin-bottom:.3rem;text-align:center;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.podium-slot .team-score{font-family:'Orbitron';font-weight:900;margin-bottom:.6rem}
+.podium-slot .team-members{font-family:'Share Tech Mono';font-size:.65rem;color:var(--text-dim);margin-bottom:.5rem}
+.podium-block{width:160px;display:flex;align-items:center;justify-content:center;position:relative;border-top:3px solid;overflow:hidden}
+.podium-block .rank-num{font-family:'Orbitron';font-weight:900;opacity:.15}
+.podium-block::after{content:'';position:absolute;top:0;left:-100%;width:60%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.04),transparent);animation:scanBeam 4s ease-in-out infinite}
+@keyframes scanBeam{0%{left:-60%}100%{left:160%}}
+.podium-slot.p1{z-index:3}
+.podium-slot.p1 .team-score{font-size:1.8rem;color:var(--yellow);text-shadow:0 0 20px rgba(255,230,0,.4)}
+.podium-slot.p1 .team-name{font-size:1.15rem}
+.podium-slot.p1 .podium-block{height:160px;background:linear-gradient(180deg,rgba(255,230,0,.1) 0%,rgba(255,230,0,.02) 100%);border-color:var(--yellow)}
+.podium-slot.p1 .podium-block .rank-num{font-size:4rem;color:var(--yellow)}
+.podium-slot.p1 .crown{font-size:1.6rem;margin-bottom:.2rem;filter:drop-shadow(0 0 8px rgba(255,230,0,.5));animation:crownFloat 2s ease-in-out infinite}
+@keyframes crownFloat{0%,100%{transform:translateY(0) rotate(0deg)}25%{transform:translateY(-4px) rotate(-3deg)}75%{transform:translateY(-4px) rotate(3deg)}}
+.podium-slot.p2{z-index:2}
+.podium-slot.p2 .team-score{font-size:1.3rem;color:var(--silver);text-shadow:0 0 12px rgba(176,184,200,.3)}
+.podium-slot.p2 .podium-block{height:115px;background:linear-gradient(180deg,rgba(176,184,200,.08) 0%,rgba(176,184,200,.02) 100%);border-color:var(--silver)}
+.podium-slot.p2 .podium-block .rank-num{font-size:3rem;color:var(--silver)}
+.podium-slot.p3{z-index:1}
+.podium-slot.p3 .team-score{font-size:1.2rem;color:var(--bronze);text-shadow:0 0 12px rgba(205,127,50,.3)}
+.podium-slot.p3 .podium-block{height:85px;background:linear-gradient(180deg,rgba(205,127,50,.08) 0%,rgba(205,127,50,.02) 100%);border-color:var(--bronze)}
+.podium-slot.p3 .podium-block .rank-num{font-size:2.5rem;color:var(--bronze)}
+.podium-avatar{width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:'Orbitron';font-weight:900;font-size:1.4rem;color:#fff;margin-bottom:.5rem;position:relative;border:2px solid var(--border);background:var(--bg-card)}
+.podium-slot.p1 .podium-avatar{width:68px;height:68px;font-size:1.7rem;border-color:var(--yellow);box-shadow:0 0 20px rgba(255,230,0,.25)}
+.podium-slot.p2 .podium-avatar{border-color:var(--silver);box-shadow:0 0 14px rgba(176,184,200,.2)}
+.podium-slot.p3 .podium-avatar{border-color:var(--bronze);box-shadow:0 0 14px rgba(205,127,50,.2)}
+.rest-list{width:100%;max-width:700px;position:relative}
+.rest-list::before{content:'';position:absolute;top:0;left:0;width:2px;height:100%;background:linear-gradient(180deg,var(--cyan),transparent);opacity:.2}
+.rest-row{display:grid;grid-template-columns:50px 1fr 100px 80px 80px;align-items:center;padding:.7rem 1rem;border-bottom:1px solid rgba(255,255,255,.03);transition:all .25s;position:relative;overflow:hidden}
+.rest-row:hover{background:rgba(0,240,255,.05);border-left:2px solid var(--cyan);padding-left:calc(1rem - 2px)}
+.rest-row.header{font-family:'Share Tech Mono';font-size:.65rem;color:var(--text-dim);letter-spacing:2px;text-transform:uppercase;border-bottom:1px solid var(--border)}
+.rest-rank{font-family:'Orbitron';font-weight:700;font-size:1rem;color:var(--text-dim)}
+.rest-name{font-weight:600;font-size:1rem;color:#e0e0f0}
+.rest-score{font-family:'Orbitron';font-weight:700;font-size:.95rem;color:var(--cyan);text-shadow:0 0 6px rgba(0,240,255,.2)}
+.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4rem 2rem;color:var(--text-dim);text-align:center}
+.empty-state .icon{font-size:3rem;margin-bottom:1rem;opacity:.3;animation:emptyPulse 3s ease-in-out infinite}
+@keyframes emptyPulse{0%,100%{opacity:.2;transform:scale(1)}50%{opacity:.5;transform:scale(1.1)}}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:1000;display:flex;align-items:center;justify-content:center;opacity:0;visibility:hidden;transition:all .2s;backdrop-filter:blur(4px)}
+.modal-overlay.show{opacity:1;visibility:visible}
+.modal{background:var(--bg-panel);border:1px solid var(--border);min-width:380px;max-width:90vw;position:relative;clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,16px 100%,0 calc(100% - 16px));animation:modalIn .25s cubic-bezier(.16,1,.3,1)}
+@keyframes modalIn{from{opacity:0;transform:scale(.92) translateY(10px)}to{opacity:1;transform:scale(1) translateY(0)}}
+.modal::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--cyan),var(--magenta),var(--cyan));background-size:200% 100%;animation:borderFlow 2s linear infinite}
+@keyframes borderFlow{0%{background-position:0% 50%}100%{background-position:200% 50%}}
+.modal-header{padding:1rem 1.3rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+.modal-header h3{font-family:'Orbitron';font-size:.8rem;color:var(--cyan);letter-spacing:2px}
+.modal-close{background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:1.1rem;transition:color .15s}
+.modal-close:hover{color:#ff3355}
+.modal-body{padding:1.3rem}
+.modal-footer{padding:.8rem 1.3rem;border-top:1px solid var(--border);display:flex;gap:.5rem;justify-content:flex-end}
+.form-group{margin-bottom:1rem}
+.form-group label{display:block;font-family:'Share Tech Mono';font-size:.65rem;color:var(--text-dim);letter-spacing:2px;margin-bottom:.3rem;text-transform:uppercase}
+.form-group input,.form-group select{width:100%;padding:.55rem .75rem;background:var(--bg-deep);border:1px solid var(--border);color:#fff;font-family:'Rajdhani';font-size:.9rem;outline:none;transition:border-color .2s}
+.form-group input:focus,.form-group select:focus{border-color:var(--cyan)}
+.form-group input::placeholder{color:var(--text-dim)}
+.form-group select option{background:var(--bg-deep);color:var(--text)}
+.toast-container{position:fixed;top:1rem;right:1rem;z-index:2000;display:flex;flex-direction:column;gap:.5rem}
+.toast{font-family:'Rajdhani';font-size:.85rem;padding:.5rem 1rem;background:var(--bg-panel);border:1px solid var(--cyan);color:var(--cyan);clip-path:polygon(5px 0%,100% 0%,calc(100% - 5px) 100%,0% 100%);animation:slideIn .3s ease,fadeOut .3s ease 2.5s forwards}
+.toast.error{border-color:#ff3355;color:#ff3355}
+.toast.success{border-color:#00ff88;color:#00ff88}
+@keyframes fadeIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes slideIn{from{opacity:0;transform:translateX(30px)}to{opacity:1;transform:translateX(0)}}
+@keyframes fadeOut{to{opacity:0;transform:translateX(30px)}}
+.neon-divider{width:100%;max-width:700px;height:1px;margin:1rem 0 1.5rem;background:linear-gradient(90deg,transparent,var(--cyan),var(--magenta),var(--cyan),transparent);background-size:200% 100%;animation:borderFlow 3s linear infinite;opacity:.4}
+.toolbar{width:100%;max-width:700px;display:flex;justify-content:flex-end;gap:.5rem;margin-bottom:1rem}
+.user-info{font-family:'Share Tech Mono';font-size:.7rem;color:var(--text-dim);padding:.3rem .6rem;background:rgba(0,240,255,.05);border:1px solid var(--border);border-radius:3px}
+.loading-overlay{position:fixed;inset:0;background:rgba(10,10,18,.9);z-index:3000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1rem}
+.loading-spinner{width:40px;height:40px;border:3px solid var(--border);border-top-color:var(--cyan);border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading-text{font-family:'Share Tech Mono';font-size:.75rem;color:var(--text-dim);letter-spacing:2px}
+@media(max-width:768px){
+  .container{flex-direction:column}
+  .sidebar{width:100%;min-width:0;border-right:none;border-bottom:1px solid var(--border);max-height:35vh}
+  .main{padding:1.5rem 1rem}
+  .podium-wrap{gap:0;padding:0}
+  .podium-block{width:100px}
+  .podium-avatar{width:40px;height:40px;font-size:1rem}
+  .podium-slot.p1 .podium-avatar{width:50px;height:50px}
+  .podium-slot .team-name{font-size:.8rem;max-width:100px}
+  .podium-slot.p1 .team-name{font-size:.9rem}
+  .podium-slot .team-score{font-size:1rem !important}
+  .podium-slot.p1 .team-score{font-size:1.3rem !important}
+  .rest-row{grid-template-columns:30px 1fr 60px 60px 60px;font-size:.8rem}
+  .header{padding:.8rem 1rem}
+  .logo-text h1{font-size:1rem;letter-spacing:2px}
+}
+</style>
+</head>
+<body>
+
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="loading-spinner"></div>
+  <div class="loading-text">CONNECTING TO SERVER...</div>
+</div>
+
+<canvas id="particleCanvas"></canvas>
+<div class="toast-container" id="toastContainer"></div>
+
+<header class="header">
+  <div class="logo">
+    <div class="logo-icon"><span>N</span></div>
+    <div class="logo-text">
+      <h1>NEXUS</h1>
+      <p>SCORE RANKING SYSTEM</p>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="user-info" id="userInfo">访客模式</div>
+    <div class="role-badge role-viewer" id="roleBadge">VIEWER</div>
+    <button class="btn btn-sm" id="loginBtn" onclick="openLoginModal()">🔐 登录</button>
+    <button class="btn btn-sm" id="logoutBtn" onclick="logout()" style="display:none">退出</button>
+  </div>
+</header>
+
+<div class="container">
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <h2>// 小 组</h2>
+      <button class="btn btn-sm btn-primary" id="addGroupBtn" onclick="openGroupModal()" style="display:none">+ 新建</button>
+    </div>
+    <div class="sidebar-section">小组列表</div>
+    <div class="group-list" id="groupList"></div>
+  </aside>
+
+  <main class="main" id="mainContent">
+    <div class="toolbar" id="toolbar" style="display:none">
+      <button class="btn btn-sm" onclick="openExportModal()">📤 导出</button>
+      <button class="btn btn-sm" onclick="openImportModal()">📥 导入</button>
+    </div>
+    <div class="empty-state" id="emptyState">
+      <div class="icon">◇</div>
+      <p>暂无小组数据<br>请管理员创建小组</p>
+    </div>
+    <div id="rankingContent" style="display:none;"></div>
+  </main>
+</div>
+
+<div class="modal-overlay" id="modalOverlay" onclick="event.target===this&&closeModal()">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modalTitle">标题</h3>
+      <button class="modal-close" onclick="closeModal()">&#10005;</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-footer" id="modalFooter"></div>
+  </div>
+</div>
+
+<script>
+// ========== SUPABASE CONFIG ==========
+const SUPABASE_URL = 'https://fepdsunwqbyxddnohzeh.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZlcGRzdW53cWJ5eGRkbm9oemVoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI0NDk1NTUsImV4cCI6MjA5ODAyNTU1NX0.V1n8jP7PEf4W3AcavGjGwNHmIE-grbHT075nNjByakQ';
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// ========== STATE ==========
+let state = {
+  groups: [],
+  currentUser: null,
+  expandedGroupId: null
+};
+
+// ========== SUPABASE HELPERS ==========
+async function rpc(fn, params = {}) {
+  const { data, error } = await db.rpc(fn, params);
+  if (error) throw error;
+  return data;
+}
+
+async function supaSelect(table, filters = {}) {
+  let q = db.from(table).select('*');
+  for (const [k, v] of Object.entries(filters)) q = q.eq(k, v);
+  const { data, error } = await q;
+  if (error) throw error;
+  return data;
+}
+
+// ========== DATA ==========
+async function loadData() {
+  try {
+    const groups = await supaSelect('groups');
+    const members = await supaSelect('members');
+    const memberMap = {};
+    members.forEach(m => {
+      const gid = Number(m.group_id);
+      if (!memberMap[gid]) memberMap[gid] = [];
+      memberMap[gid].push({ id: Number(m.id), name: m.name, score: m.score || 0 });
+    });
+    state.groups = groups.map(g => ({
+      id: Number(g.id),
+      name: g.name,
+      password: '***',
+      group_score: g.group_score || 0,
+      members: memberMap[Number(g.id)] || []
+    }));
+  } catch(e) {
+    console.error('加载数据失败:', e);
+    toast('数据加载失败: ' + e.message, 'error');
+  }
+}
+
+// ========== HELPERS ==========
+function toast(msg, type='info') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  el.textContent = msg;
+  document.getElementById('toastContainer').appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+function openModal(t, b, f) {
+  document.getElementById('modalTitle').textContent = t;
+  document.getElementById('modalBody').innerHTML = b;
+  document.getElementById('modalFooter').innerHTML = f;
+  document.getElementById('modalOverlay').classList.add('show');
+}
+
+function closeModal() {
+  document.getElementById('modalOverlay').classList.remove('show');
+}
+
+function isAdmin() {
+  return state.currentUser && state.currentUser.type === 'admin';
+}
+
+function isGroupMember(gid) {
+  return state.currentUser && state.currentUser.type === 'group' && state.currentUser.groupId === gid;
+}
+
+function canEditGroup(gid) {
+  return isAdmin() || isGroupMember(gid);
+}
+
+function getPersonalTotal(g) {
+  return (g.members || []).reduce((s, m) => s + (m.score || 0), 0);
+}
+
+function getGroupScore(g) {
+  return g.group_score || 0;
+}
+
+function getTotalScore(g) {
+  return getGroupScore(g) + getPersonalTotal(g);
+}
+
+function getRankedGroups() {
+  return [...state.groups].sort((a, b) => getTotalScore(b) - getTotalScore(a));
+}
+
+// ========== AUTH ==========
+function openLoginModal() {
+  openModal('登录',
+    '<div class="form-group"><label>登录方式</label><select id="loginType" onchange="updateLoginForm()"><option value="admin">管理员</option><option value="group">小组成员</option></select></div>' +
+    '<div id="adminLoginFields"><div class="form-group"><label>管理员密码</label><input type="password" id="loginPwd" placeholder="输入管理员密码"></div></div>' +
+    '<div id="groupLoginFields" style="display:none"><div class="form-group"><label>选择小组</label><select id="loginGroup"></select></div><div class="form-group"><label>小组密码</label><input type="password" id="loginGroupPwd" placeholder="输入小组密码"></div></div>',
+    '<button class="btn" onclick="closeModal()">取消</button><button class="btn btn-primary" onclick="doLogin()">登 录</button>'
+  );
+  updateLoginForm();
+}
+
+function updateLoginForm() {
+  const type = document.getElementById('loginType')?.value;
+  document.getElementById('adminLoginFields').style.display = type === 'admin' ? 'block' : 'none';
+  document.getElementById('groupLoginFields').style.display = type === 'group' ? 'block' : 'none';
+  if (type === 'group') {
+    const select = document.getElementById('loginGroup');
+    select.innerHTML = state.groups.map(g => '<option value="' + g.id + '">' + g.name + '</option>').join('');
+  }
+  setTimeout(() => {
+    const input = type === 'admin' ? document.getElementById('loginPwd') : document.getElementById('loginGroupPwd');
+    input?.focus();
+  }, 100);
+}
+
+async function doLogin() {
+  const type = document.getElementById('loginType')?.value;
+
+  if (type === 'admin') {
+    const pwd = document.getElementById('loginPwd')?.value;
+    try {
+      const ok = await rpc('verify_admin', { pwd });
+      if (ok) {
+        state.currentUser = { type: 'admin', groupId: null, groupName: '管理员' };
+        closeModal();
+        toast('管理员登录成功', 'success');
+        updateUI();
+      } else {
+        toast('密码错误', 'error');
+      }
+    } catch(e) {
+      toast('登录失败: ' + e.message, 'error');
+    }
+  } else {
+    const gid = parseInt(document.getElementById('loginGroup')?.value);
+    const pwd = document.getElementById('loginGroupPwd')?.value;
+    try {
+      const rows = await rpc('verify_group', { gid, pwd });
+      if (rows && rows.length > 0) {
+        const g = rows[0];
+        state.currentUser = { type: 'group', groupId: Number(g.id), groupName: g.name };
+        state.expandedGroupId = Number(g.id);
+        closeModal();
+        toast('已登录为「' + g.name + '」', 'success');
+        updateUI();
+      } else {
+        toast('小组密码错误', 'error');
+      }
+    } catch(e) {
+      toast('登录失败: ' + e.message, 'error');
+    }
+  }
+}
+
+function logout() {
+  state.currentUser = null;
+  state.expandedGroupId = null;
+  toast('已退出登录', 'info');
+  updateUI();
+}
+
+function updateUI() {
+  const user = state.currentUser;
+  const userInfo = document.getElementById('userInfo');
+  const roleBadge = document.getElementById('roleBadge');
+  const loginBtn = document.getElementById('loginBtn');
+  const logoutBtn = document.getElementById('logoutBtn');
+  const addGroupBtn = document.getElementById('addGroupBtn');
+  const toolbar = document.getElementById('toolbar');
+
+  if (!user) {
+    userInfo.textContent = '访客模式';
+    roleBadge.className = 'role-badge role-viewer';
+    roleBadge.textContent = 'VIEWER';
+    loginBtn.style.display = 'inline-block';
+    logoutBtn.style.display = 'none';
+    addGroupBtn.style.display = 'none';
+    toolbar.style.display = 'none';
+  } else if (user.type === 'admin') {
+    userInfo.textContent = '管理员';
+    roleBadge.className = 'role-badge role-admin';
+    roleBadge.textContent = 'ADMIN';
+    loginBtn.style.display = 'none';
+    logoutBtn.style.display = 'inline-block';
+    addGroupBtn.style.display = 'inline-block';
+    toolbar.style.display = 'flex';
+  } else {
+    userInfo.textContent = user.groupName;
+    roleBadge.className = 'role-badge role-group';
+    roleBadge.textContent = 'GROUP';
+    loginBtn.style.display = 'none';
+    logoutBtn.style.display = 'inline-block';
+    addGroupBtn.style.display = 'none';
+    toolbar.style.display = 'none';
+  }
+  renderAll();
+}
+
+// ========== GROUPS ==========
+function openGroupModal(editId) {
+  if (!isAdmin()) { toast('仅管理员可操作', 'error'); return; }
+  const g = editId ? state.groups.find(x => x.id === editId) : null;
+  let body = '<div class="form-group"><label>小组名称</label><input type="text" id="groupNameInput" placeholder="输入小组名称" value="' + (g ? g.name : '') + '"></div>';
+  if (!g) {
+    body += '<div class="form-group"><label>小组密码</label><input type="text" id="groupPwdInput" placeholder="设置小组密码（成员登录用）"></div>';
+  }
+  openModal(g ? '编辑小组' : '新建小组', body,
+    '<button class="btn" onclick="closeModal()">取消</button><button class="btn btn-primary" onclick="saveGroup(' + (editId || 0) + ')">保 存</button>'
+  );
+  setTimeout(() => document.getElementById('groupNameInput')?.focus(), 100);
+}
+
+async function saveGroup(editId) {
+  const name = document.getElementById('groupNameInput')?.value.trim();
+  if (!name) { toast('请输入名称', 'error'); return; }
+
+  try {
+    if (editId) {
+      await rpc('update_group_name', { gid: editId, name });
+    } else {
+      const pwd = document.getElementById('groupPwdInput')?.value.trim();
+      if (!pwd) { toast('请设置小组密码', 'error'); return; }
+      await rpc('create_group', { name, password: pwd });
+    }
+    await loadData();
+    closeModal();
+    renderAll();
+    toast(editId ? '小组已更新' : '小组已创建', 'success');
+  } catch(e) {
+    toast('操作失败: ' + e.message, 'error');
+  }
+}
+
+function deleteGroup(id) {
+  if (!isAdmin()) return;
+  const g = state.groups.find(x => x.id === id);
+  openModal('确认删除',
+    '<p style="color:#ff3355;">确定删除小组「' + (g ? g.name : '') + '」及所有成员？</p>',
+    '<button class="btn" onclick="closeModal()">取消</button><button class="btn btn-danger" onclick="doDeleteGroup(' + id + ')">删 除</button>'
+  );
+}
+
+async function doDeleteGroup(id) {
+  try {
+    await rpc('delete_group_func', { gid: id });
+    await loadData();
+    closeModal();
+    renderAll();
+    toast('已删除', 'success');
+  } catch(e) {
+    toast('删除失败: ' + e.message, 'error');
+  }
+}
+
+function changeGroupPassword(gid) {
+  if (!isAdmin()) return;
+  const g = state.groups.find(x => x.id === gid);
+  if (!g) return;
+  openModal('修改小组密码',
+    '<div style="margin-bottom:.8rem;color:var(--text-dim);">小组：<span style="color:#fff">' + g.name + '</span></div>' +
+    '<div class="form-group"><label>新密码</label><input type="text" id="newGroupPwd" placeholder="输入新密码"></div>',
+    '<button class="btn" onclick="closeModal()">取消</button><button class="btn btn-primary" onclick="doChangeGroupPassword(' + gid + ')">确 认</button>'
+  );
+  setTimeout(() => document.getElementById('newGroupPwd')?.focus(), 100);
+}
+
+async function doChangeGroupPassword(gid) {
+  const pwd = document.getElementById('newGroupPwd')?.value.trim();
+  if (!pwd) { toast('请输入新密码', 'error'); return; }
+  try {
+    await rpc('update_group_password', { gid, password: pwd });
+    closeModal();
+    toast('密码已更新', 'success');
+  } catch(e) {
+    toast('操作失败: ' + e.message, 'error');
+  }
+}
+
+// ========== GROUP SCORE ==========
+function openGroupScoreModal(gid) {
+  if (!isAdmin()) { toast('仅管理员可操作', 'error'); return; }
+  const g = state.groups.find(x => x.id === gid);
+  if (!g) return;
+  openModal('修改小组分',
+    '<div style="margin-bottom:.8rem;color:var(--text-dim);">小组：<span style="color:#fff">' + g.name + '</span>　当前小组分：<span style="color:var(--magenta)">' + getGroupScore(g) + '</span></div>' +
+    '<div class="form-group"><label>增减小组分（正数加，负数减）</label><input type="number" id="gsDelta" placeholder="+10 或 -5"></div>',
+    '<button class="btn btn-primary" onclick="applyGroupScore(' + gid + ')">确 认</button>'
+  );
+  setTimeout(() => document.getElementById('gsDelta')?.focus(), 100);
+}
+
+async function applyGroupScore(gid) {
+  const d = parseInt(document.getElementById('gsDelta')?.value) || 0;
+  try {
+    await rpc('update_group_score', { gid, delta: d });
+    await loadData();
+    closeModal();
+    renderAll();
+    toast('小组分' + (d >= 0 ? '+' : '') + d, 'success');
+  } catch(e) {
+    toast('操作失败: ' + e.message, 'error');
+  }
+}
+
+// ========== MEMBERS ==========
+function openMemberModal(gid, mid) {
+  if (!canEditGroup(gid)) { toast('无权操作', 'error'); return; }
+  const g = state.groups.find(x => x.id === gid);
+  if (!g) return;
+  const m = mid ? g.members.find(x => x.id === mid) : null;
+  openModal(m ? '编辑成员' : '添加成员',
+    '<div class="form-group"><label>姓名</label><input type="text" id="mName" placeholder="成员姓名" value="' + (m ? m.name : '') + '"></div>' +
+    '<div class="form-group"><label>个人积分</label><input type="number" id="mScore" placeholder="积分" value="' + (m ? m.score : 0) + '"></div>',
+    '<button class="btn btn-primary" onclick="saveMember(' + gid + ',' + (mid || 0) + ')">保 存</button>'
+  );
+  setTimeout(() => document.getElementById('mName')?.focus(), 100);
+}
+
+async function saveMember(gid, mid) {
+  const name = document.getElementById('mName')?.value.trim();
+  const score = parseInt(document.getElementById('mScore')?.value) || 0;
+  if (!name) { toast('请输入姓名', 'error'); return; }
+  try {
+    if (mid) {
+      await rpc('update_member', { mid, mname: name, mscore: score });
+    } else {
+      await rpc('add_member', { gid, mname: name, mscore: score });
+    }
+    await loadData();
+    closeModal();
+    renderAll();
+    toast(mid ? '已更新' : '已添加', 'success');
+  } catch(e) {
+    toast('操作失败: ' + e.message, 'error');
+  }
+}
+
+function deleteMember(gid, mid) {
+  if (!canEditGroup(gid)) return;
+  const g = state.groups.find(x => x.id === gid);
+  if (!g) return;
+  const m = g.members.find(x => x.id === mid);
+  openModal('确认删除',
+    '<p style="color:#ff3355;">删除「' + (m ? m.name : '') + '」？</p>',
+    '<button class="btn" onclick="closeModal()">取消</button><button class="btn btn-danger" onclick="doDeleteMember(' + gid + ',' + mid + ')">删 除</button>'
+  );
+}
+
+async function doDeleteMember(gid, mid) {
+  try {
+    await rpc('delete_member_func', { mid });
+    await loadData();
+    closeModal();
+    renderAll();
+    toast('已删除', 'success');
+  } catch(e) {
+    toast('删除失败: ' + e.message, 'error');
+  }
+}
+
+function openScoreModal(gid, mid) {
+  if (!canEditGroup(gid)) { toast('无权操作', 'error'); return; }
+  const g = state.groups.find(x => x.id === gid);
+  if (!g) return;
+  const m = g.members.find(x => x.id === mid);
+  if (!m) return;
+  openModal('修改积分',
+    '<div style="margin-bottom:.8rem;color:var(--text-dim);">成员：<span style="color:#fff">' + m.name + '</span>　当前：<span style="color:var(--cyan)">' + m.score + '</span></div>' +
+    '<div class="form-group"><label>增减积分（正数加，负数减）</label><input type="number" id="sDelta" placeholder="+10 或 -5"></div>',
+    '<button class="btn btn-primary" onclick="applyPersonalScore(' + gid + ',' + mid + ')">确 认</button>'
+  );
+  setTimeout(() => document.getElementById('sDelta')?.focus(), 100);
+}
+
+async function applyPersonalScore(gid, mid) {
+  const d = parseInt(document.getElementById('sDelta')?.value) || 0;
+  try {
+    await rpc('update_member_score', { mid, delta: d });
+    await loadData();
+    closeModal();
+    renderAll();
+    toast('积分' + (d >= 0 ? '+' : '') + d, 'success');
+  } catch(e) {
+    toast('操作失败: ' + e.message, 'error');
+  }
+}
+
+// ========== EXPORT/IMPORT ==========
+function exportJSON() {
+  if (!isAdmin()) { toast('仅管理员可操作', 'error'); return; }
+  const data = JSON.stringify(state.groups.map(g => ({
+    ...g, password: undefined
+  })), null, 2);
+  const blob = new Blob([data], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'ranking_backup_' + new Date().toISOString().slice(0, 10) + '.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('JSON 数据已导出', 'success');
+}
+
+function exportCSV() {
+  if (!isAdmin()) { toast('仅管理员可操作', 'error'); return; }
+  let csv = '﻿小组名称,小组分,成员姓名,成员积分\n';
+  state.groups.forEach(g => {
+    if (g.members && g.members.length > 0) {
+      g.members.forEach((m, i) => {
+        if (i === 0) {
+          csv += '"' + g.name + '",' + (g.group_score || 0) + ',"' + m.name + '",' + m.score + '\n';
+        } else {
+          csv += '"",,"' + m.name + '",' + m.score + '\n';
+        }
+      });
+    } else {
+      csv += '"' + g.name + '",' + (g.group_score || 0) + ',"",""\n';
+    }
+  });
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'ranking_' + new Date().toISOString().slice(0, 10) + '.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('CSV 数据已导出', 'success');
+}
+
+function importJSON(event) {
+  if (!isAdmin()) return;
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async function(e) {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!Array.isArray(data)) { toast('数据格式错误', 'error'); return; }
+      await rpc('clear_all_data');
+      for (const g of data) {
+        const { data: newGroup } = await db.from('groups').insert({
+          name: g.name, password: 'import_' + Date.now(), group_score: g.group_score || 0
+        }).select();
+        if (newGroup && newGroup[0] && g.members) {
+          for (const m of g.members) {
+            await db.from('members').insert({
+              group_id: newGroup[0].id, name: m.name, score: m.score || 0
+            });
+          }
+        }
+      }
+      await loadData();
+      renderAll();
+      toast('JSON 导入成功', 'success');
+    } catch(err) {
+      toast('导入失败: ' + err.message, 'error');
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+function importCSV(event) {
+  if (!isAdmin()) return;
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async function(e) {
+    try {
+      const text = e.target.result.replace(/﻿/g, '');
+      const lines = text.split('\n').filter(l => l.trim());
+      if (lines.length < 2) { toast('CSV 文件为空', 'error'); return; }
+
+      await rpc('clear_all_data');
+
+      const groupsMap = {};
+      let currentGroup = null;
+
+      for (let i = 1; i < lines.length; i++) {
+        const cols = parseCSVLine(lines[i]);
+        if (cols.length < 4) continue;
+        const [name, groupScore, memberName, memberScore] = cols;
+
+        if (name) {
+          if (!groupsMap[name]) {
+            const { data: ng } = await db.from('groups').insert({
+              name, password: 'import_' + Date.now(), group_score: parseInt(groupScore) || 0
+            }).select();
+            if (ng && ng[0]) {
+              groupsMap[name] = { id: ng[0].id, members: [] };
+            }
+          }
+          currentGroup = groupsMap[name];
+        }
+
+        if (currentGroup && memberName) {
+          await db.from('members').insert({
+            group_id: currentGroup.id, name: memberName, score: parseInt(memberScore) || 0
+          });
+        }
+      }
+
+      await loadData();
+      renderAll();
+      toast('CSV 导入成功（共 ' + state.groups.length + ' 个小组）', 'success');
+    } catch(err) {
+      toast('导入失败: ' + err.message, 'error');
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+function parseCSVLine(line) {
+  const result = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
+    if (char === '"') { inQuotes = !inQuotes; }
+    else if (char === ',' && !inQuotes) { result.push(current.trim()); current = ''; }
+    else { current += char; }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+function openExportModal() {
+  openModal('导出数据',
+    '<p style="margin-bottom:1rem;color:var(--text-dim);">选择导出格式：</p>' +
+    '<div style="display:flex;flex-direction:column;gap:.8rem;">' +
+    '<button class="btn" onclick="closeModal();exportJSON()" style="width:100%;text-align:left;padding:1rem;">📄 <b>JSON 格式</b><br><span style="font-size:.7rem;color:var(--text-dim);">完整备份，可用于恢复数据</span></button>' +
+    '<button class="btn" onclick="closeModal();exportCSV()" style="width:100%;text-align:left;padding:1rem;">📊 <b>CSV 格式（Excel）</b><br><span style="font-size:.7rem;color:var(--text-dim);">可用 Excel 打开编辑</span></button>' +
+    '</div>', ''
+  );
+}
+
+function openImportModal() {
+  openModal('导入数据',
+    '<p style="margin-bottom:1rem;color:var(--text-dim);">选择要导入的文件：</p>' +
+    '<div style="display:flex;flex-direction:column;gap:.8rem;">' +
+    '<div><button class="btn" onclick="document.getElementById(\'importJSONFile\').click()" style="width:100%;text-align:left;padding:1rem;">📄 <b>JSON 文件</b></button>' +
+    '<input type="file" id="importJSONFile" accept=".json" style="display:none" onchange="importJSON(event)"></div>' +
+    '<div><button class="btn" onclick="document.getElementById(\'importCSVFile\').click()" style="width:100%;text-align:left;padding:1rem;">📊 <b>CSV 文件</b></button>' +
+    '<input type="file" id="importCSVFile" accept=".csv" style="display:none" onchange="importCSV(event)"></div>' +
+    '</div>', ''
+  );
+}
+
+// ========== SIDEBAR ==========
+function toggleGroupExpand(gid) {
+  if (!state.currentUser) { toast('请先登录', 'error'); return; }
+  if (state.currentUser.type === 'group' && state.currentUser.groupId !== gid) {
+    toast('只能查看自己小组的数据', 'error'); return;
+  }
+  state.expandedGroupId = state.expandedGroupId === gid ? null : gid;
+  renderSidebar();
+}
+
+function renderSidebar() {
+  const el = document.getElementById('groupList');
+  if (!state.groups.length) {
+    el.innerHTML = '<div style="padding:1.5rem 1rem;text-align:center;color:var(--text-dim);font-size:.8rem;">暂无小组</div>';
+    return;
+  }
+  const ranked = getRankedGroups();
+  const user = state.currentUser;
+  let html = '';
+
+  ranked.forEach((g, i) => {
+    const isExp = state.expandedGroupId === g.id;
+    const total = getTotalScore(g);
+    const isLocked = user && user.type === 'group' && user.groupId !== g.id;
+    const canEdit = canEditGroup(g.id);
+
+    html += '<div class="group-item' + (isExp ? ' active' : '') + (isLocked ? ' locked' : '') + '" onclick="toggleGroupExpand(' + g.id + ')">';
+    html += '<div style="display:flex;align-items:center;gap:.6rem;">';
+    html += '<span style="font-family:Orbitron;font-size:.7rem;color:var(--text-dim);width:18px;">' + (i + 1) + '</span>';
+    html += '<span class="name">' + g.name + '</span>';
+    if (isLocked) html += '<span class="lock-icon">🔒</span>';
+    html += '</div>';
+    html += '<div style="display:flex;align-items:center;gap:.4rem;"><span class="score-tag">' + total + '</span>';
+    if (isAdmin()) {
+      html += '<div class="group-actions">';
+      html += '<button onclick="event.stopPropagation();openGroupModal(' + g.id + ')" title="编辑">&#9998;</button>';
+      html += '<button onclick="event.stopPropagation();changeGroupPassword(' + g.id + ')" title="改密码">🔑</button>';
+      html += '<button class="del" onclick="event.stopPropagation();deleteGroup(' + g.id + ')" title="删除">&#10005;</button>';
+      html += '</div>';
+    }
+    html += '</div></div>';
+
+    if (isExp && !isLocked) {
+      html += '<div class="member-panel">';
+      html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem;padding-bottom:.4rem;border-bottom:1px solid var(--border);">';
+      html += '<span style="font-family:Share Tech Mono;font-size:.6rem;color:var(--text-dim);letter-spacing:1px;">组分: <span style="color:var(--magenta)">' + getGroupScore(g) + '</span> | 个人: <span style="color:var(--cyan)">' + getPersonalTotal(g) + '</span></span>';
+      if (canEdit) html += '<button class="btn btn-sm btn-primary" style="padding:.15rem .5rem;font-size:.65rem;" onclick="event.stopPropagation();openMemberModal(' + g.id + ')">+ 成员</button>';
+      html += '</div>';
+
+      if (!(g.members || []).length) {
+        html += '<div style="color:var(--text-dim);font-size:.75rem;padding:.4rem 0;">暂无成员</div>';
+      } else {
+        const sorted = [...g.members].sort((a, b) => b.score - a.score);
+        sorted.forEach((m, r) => {
+          html += '<div style="display:flex;align-items:center;justify-content:space-between;padding:.3rem 0;border-bottom:1px solid rgba(255,255,255,.03);font-size:.8rem;">';
+          html += '<div style="display:flex;align-items:center;gap:.4rem;"><span style="font-family:Orbitron;font-size:.65rem;color:var(--text-dim);width:18px;">' + (r + 1) + '</span><span style="color:#e0e0f0;font-weight:600;">' + m.name + '</span></div>';
+          html += '<div style="display:flex;align-items:center;gap:.3rem;"><span style="font-family:Orbitron;font-size:.75rem;color:var(--cyan);">' + m.score + '</span>';
+          if (canEdit) {
+            html += '<button class="btn btn-sm" style="padding:.1rem .4rem;font-size:.6rem;" onclick="event.stopPropagation();openScoreModal(' + g.id + ',' + m.id + ')">&#177;</button>';
+            html += '<button class="btn btn-sm" style="padding:.1rem .4rem;font-size:.6rem;" onclick="event.stopPropagation();openMemberModal(' + g.id + ',' + m.id + ')">&#9998;</button>';
+            html += '<button class="btn btn-sm btn-danger" style="padding:.1rem .4rem;font-size:.6rem;" onclick="event.stopPropagation();deleteMember(' + g.id + ',' + m.id + ')">&#10005;</button>';
+          }
+          html += '</div></div>';
+        });
+      }
+      html += '</div>';
+    }
+  });
+  el.innerHTML = html;
+}
+
+// ========== RANKING ==========
+function renderRanking() {
+  const el = document.getElementById('rankingContent');
+  const ranked = getRankedGroups();
+  if (!ranked.length) {
+    document.getElementById('emptyState').style.display = 'flex';
+    el.style.display = 'none';
+    return;
+  }
+  document.getElementById('emptyState').style.display = 'none';
+  el.style.display = 'block';
+
+  const top3 = ranked.slice(0, 3), rest = ranked.slice(3);
+  const podiumOrder = [top3[1], top3[0], top3[2]];
+  const podiumClasses = ['p2', 'p1', 'p3'];
+  const crownHTML = ['', '<div class="crown">&#9819;</div>', ''];
+
+  let html = '<div class="podium-section"><div class="podium-title">// 总 分 排 行 榜</div><div class="podium-wrap">';
+  podiumOrder.forEach((g, i) => {
+    if (!g) {
+      html += '<div class="podium-slot ' + podiumClasses[i] + '" style="opacity:.15;"><div class="podium-avatar">?</div><div class="team-name">—</div><div class="team-score">0</div><div class="podium-block"><span class="rank-num">' + (podiumClasses[i] === 'p1' ? 1 : podiumClasses[i] === 'p2' ? 2 : 3) + '</span></div></div>';
+      return;
+    }
+    const total = getTotalScore(g), gs = getGroupScore(g), ps = getPersonalTotal(g);
+    const initial = g.name.slice(0, 1);
+    const rankNum = podiumClasses[i] === 'p1' ? 1 : podiumClasses[i] === 'p2' ? 2 : 3;
+    html += '<div class="podium-slot ' + podiumClasses[i] + '">';
+    html += crownHTML[i];
+    html += '<div class="podium-avatar">' + initial + '</div>';
+    html += '<div class="team-name">' + g.name + '</div>';
+    html += '<div class="team-members">' + (g.members || []).length + ' 名成员</div>';
+    html += '<div class="team-score">' + total.toLocaleString() + '</div>';
+    html += '<div style="font-family:Share Tech Mono;font-size:.55rem;color:var(--text-dim);margin-bottom:.4rem;">组:' + gs + ' | 个:' + ps + '</div>';
+    if (isAdmin()) html += '<button class="btn" style="font-size:.75rem;padding:.3rem .8rem;margin-bottom:.5rem;border-color:var(--magenta);color:var(--magenta);" onclick="event.stopPropagation();openGroupScoreModal(' + g.id + ')">&#177; 小组分</button>';
+    html += '<div class="podium-block"><span class="rank-num">' + rankNum + '</span></div></div>';
+  });
+  html += '</div></div>';
+
+  if (rest.length) {
+    html += '<div class="neon-divider"></div><div class="rest-list">';
+    html += '<div class="rest-row header"><div>排名</div><div>小组</div><div>总积分</div><div style="text-align:center;">分数明细</div><div style="text-align:right;">操作</div></div>';
+    rest.forEach((g, i) => {
+      const total = getTotalScore(g), gs = getGroupScore(g), ps = getPersonalTotal(g);
+      html += '<div class="rest-row">';
+      html += '<div class="rest-rank">' + (i + 4) + '</div>';
+      html += '<div class="rest-name">' + g.name + '</div>';
+      html += '<div class="rest-score">' + total.toLocaleString() + '</div>';
+      html += '<div style="font-family:Share Tech Mono;font-size:.6rem;color:var(--text-dim);text-align:center;">组:' + gs + ' 个:' + ps + '</div>';
+      html += '<div style="text-align:right;">' + (isAdmin() ? '<button class="btn btn-sm" style="font-size:.7rem;padding:.2rem .6rem;border-color:var(--magenta);color:var(--magenta);" onclick="event.stopPropagation();openGroupScoreModal(' + g.id + ')">&#177; 组分</button>' : (g.members || []).length + ' 人') + '</div>';
+      html += '</div>';
+    });
+    html += '</div>';
+  }
+  el.innerHTML = html;
+}
+
+function renderAll() {
+  renderSidebar();
+  renderRanking();
+}
+
+// ========== PARTICLES ==========
+(function() {
+  const c = document.getElementById('particleCanvas'), ctx = c.getContext('2d');
+  let w, h, particles = [];
+  function resize() { w = c.width = window.innerWidth; h = c.height = window.innerHeight; }
+  window.addEventListener('resize', resize); resize();
+  class P {
+    constructor() { this.reset(); }
+    reset() { this.x = Math.random() * w; this.y = Math.random() * h; this.vx = (Math.random() - .5) * .3; this.vy = (Math.random() - .5) - .15; this.r = Math.random() * 1.5 + .5; this.a = Math.random() * .4 + .1; this.color = Math.random() > .7 ? '0,240,255' : '255,0,170'; this.life = Math.random() * 200 + 100; this.age = 0; }
+    update() { this.x += this.vx; this.y += this.vy; this.age++; if (this.age > this.life || this.x < 0 || this.x > w || this.y < 0 || this.y > h) this.reset(); }
+    draw() { const fade = 1 - this.age / this.life; ctx.beginPath(); ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(' + this.color + ',' + this.a * fade + ')'; ctx.fill(); ctx.beginPath(); ctx.arc(this.x, this.y, this.r * 3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(' + this.color + ',' + this.a * fade * .15 + ')'; ctx.fill(); }
+  }
+  for (let i = 0; i < 60; i++) particles.push(new P());
+  function drawLines() { for (let i = 0; i < particles.length; i++) { for (let j = i + 1; j < particles.length; j++) { const dx = particles[i].x - particles[j].x, dy = particles[i].y - particles[j].y, dist = Math.sqrt(dx * dx + dy * dy); if (dist < 120) { const opacity = .06 * (1 - dist / 120); ctx.beginPath(); ctx.moveTo(particles[i].x, particles[i].y); ctx.lineTo(particles[j].x, particles[j].y); ctx.strokeStyle = 'rgba(0,240,255,' + opacity + ')'; ctx.lineWidth = .5; ctx.stroke(); } } } }
+  function loop() { ctx.clearRect(0, 0, w, h); particles.forEach(p => { p.update(); p.draw(); }); drawLines(); requestAnimationFrame(loop); }
+  loop();
+})();
+
+// ========== INIT ==========
+(async function() {
+  await loadData();
+  document.getElementById('loadingOverlay').style.display = 'none';
+  renderAll();
+})();
+</script>
+</body>
+</html>
