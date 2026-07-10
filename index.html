@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>NEXUS 积分排行榜</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<!-- localStorage version, no external DB needed -->
 <style>
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
 :root{--cyan:#00f0ff;--magenta:#ff00aa;--yellow:#ffe600;--silver:#b0b8c8;--bronze:#cd7f32;--bg-deep:#0a0a12;--bg-panel:#0d0d1a;--bg-card:#111128;--border:#1a1a3a;--text:#c8c8e0;--text-dim:#5a5a7a}
@@ -217,10 +217,9 @@ body::after{content:'';position:fixed;inset:0;z-index:-1;opacity:.05;background-
 </div>
 
 <script>
-// ========== SUPABASE CONFIG ==========
-const SUPABASE_URL = 'https://fepdsunwqbyxddnohzeh.supabase.co';
-const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZlcGRzdW53cWJ5eGRkbm9oemVoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI0NDk1NTUsImV4cCI6MjA5ODAyNTU1NX0.V1n8jP7PEf4W3AcavGjGwNHmIE-grbHT075nNjByakQ';
-const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// ========== CONFIG ==========
+const STORAGE_KEY = 'nexus_ranking_data';
+const ADMIN_PWD = 'admin123';
 
 // ========== STATE ==========
 let state = {
@@ -229,42 +228,21 @@ let state = {
   expandedGroupId: null
 };
 
-// ========== SUPABASE HELPERS ==========
-async function rpc(fn, params = {}) {
-  const { data, error } = await db.rpc(fn, params);
-  if (error) throw error;
-  return data;
-}
-
-async function supaSelect(table, filters = {}) {
-  let q = db.from(table).select('*');
-  for (const [k, v] of Object.entries(filters)) q = q.eq(k, v);
-  const { data, error } = await q;
-  if (error) throw error;
-  return data;
-}
-
-// ========== DATA ==========
-async function loadData() {
+// ========== LOCAL STORAGE ==========
+function loadData() {
   try {
-    const groups = await supaSelect('groups');
-    const members = await supaSelect('members');
-    const memberMap = {};
-    members.forEach(m => {
-      const gid = Number(m.group_id);
-      if (!memberMap[gid]) memberMap[gid] = [];
-      memberMap[gid].push({ id: Number(m.id), name: m.name, score: m.score || 0 });
-    });
-    state.groups = groups.map(g => ({
-      id: Number(g.id),
-      name: g.name,
-      password: '***',
-      group_score: g.group_score || 0,
-      members: memberMap[Number(g.id)] || []
-    }));
+    const data = localStorage.getItem(STORAGE_KEY);
+    if (data) state.groups = JSON.parse(data);
   } catch(e) {
     console.error('加载数据失败:', e);
-    toast('数据加载失败: ' + e.message, 'error');
+  }
+}
+
+function saveData() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.groups));
+  } catch(e) {
+    console.error('保存失败:', e);
   }
 }
 
@@ -341,42 +319,32 @@ function updateLoginForm() {
   }, 100);
 }
 
-async function doLogin() {
+function doLogin() {
   const type = document.getElementById('loginType')?.value;
 
   if (type === 'admin') {
     const pwd = document.getElementById('loginPwd')?.value;
-    try {
-      const ok = await rpc('verify_admin', { pwd });
-      if (ok) {
-        state.currentUser = { type: 'admin', groupId: null, groupName: '管理员' };
-        closeModal();
-        toast('管理员登录成功', 'success');
-        updateUI();
-      } else {
-        toast('密码错误', 'error');
-      }
-    } catch(e) {
-      toast('登录失败: ' + e.message, 'error');
+    if (pwd === ADMIN_PWD) {
+      state.currentUser = { type: 'admin', groupId: null, groupName: '管理员' };
+      closeModal();
+      toast('管理员登录成功', 'success');
+      updateUI();
+    } else {
+      toast('密码错误', 'error');
     }
   } else {
     const gid = parseInt(document.getElementById('loginGroup')?.value);
     const pwd = document.getElementById('loginGroupPwd')?.value;
-    try {
-      const rows = await rpc('verify_group', { gid, pwd });
-      if (rows && rows.length > 0) {
-        const g = rows[0];
-        state.currentUser = { type: 'group', groupId: Number(g.id), groupName: g.name };
-        state.expandedGroupId = Number(g.id);
-        closeModal();
-        toast('已登录为「' + g.name + '」', 'success');
-        updateUI();
-      } else {
-        toast('小组密码错误', 'error');
-      }
-    } catch(e) {
-      toast('登录失败: ' + e.message, 'error');
-    }
+    const group = state.groups.find(g => g.id === gid);
+
+    if (!group) { toast('小组不存在', 'error'); return; }
+    if (pwd !== group.password) { toast('小组密码错误', 'error'); return; }
+
+    state.currentUser = { type: 'group', groupId: gid, groupName: group.name };
+    state.expandedGroupId = gid;
+    closeModal();
+    toast('已登录为「' + group.name + '」', 'success');
+    updateUI();
   }
 }
 
@@ -438,25 +406,23 @@ function openGroupModal(editId) {
   setTimeout(() => document.getElementById('groupNameInput')?.focus(), 100);
 }
 
-async function saveGroup(editId) {
+function saveGroup(editId) {
   const name = document.getElementById('groupNameInput')?.value.trim();
   if (!name) { toast('请输入名称', 'error'); return; }
 
-  try {
-    if (editId) {
-      await rpc('update_group_name', { gid: editId, name });
-    } else {
-      const pwd = document.getElementById('groupPwdInput')?.value.trim();
-      if (!pwd) { toast('请设置小组密码', 'error'); return; }
-      await rpc('create_group', { name, password: pwd });
-    }
-    await loadData();
-    closeModal();
-    renderAll();
-    toast(editId ? '小组已更新' : '小组已创建', 'success');
-  } catch(e) {
-    toast('操作失败: ' + e.message, 'error');
+  if (editId) {
+    const g = state.groups.find(x => x.id === editId);
+    if (g) g.name = name;
+  } else {
+    const pwd = document.getElementById('groupPwdInput')?.value.trim();
+    if (!pwd) { toast('请设置小组密码', 'error'); return; }
+    const newId = state.groups.length > 0 ? Math.max(...state.groups.map(g => g.id)) + 1 : 1;
+    state.groups.push({ id: newId, name, password: pwd, group_score: 0, members: [] });
   }
+  saveData();
+  closeModal();
+  renderAll();
+  toast(editId ? '小组已更新' : '小组已创建', 'success');
 }
 
 function deleteGroup(id) {
@@ -468,16 +434,12 @@ function deleteGroup(id) {
   );
 }
 
-async function doDeleteGroup(id) {
-  try {
-    await rpc('delete_group_func', { gid: id });
-    await loadData();
-    closeModal();
-    renderAll();
-    toast('已删除', 'success');
-  } catch(e) {
-    toast('删除失败: ' + e.message, 'error');
-  }
+function doDeleteGroup(id) {
+  state.groups = state.groups.filter(g => g.id !== id);
+  saveData();
+  closeModal();
+  renderAll();
+  toast('已删除', 'success');
 }
 
 function changeGroupPassword(gid) {
@@ -492,16 +454,13 @@ function changeGroupPassword(gid) {
   setTimeout(() => document.getElementById('newGroupPwd')?.focus(), 100);
 }
 
-async function doChangeGroupPassword(gid) {
+function doChangeGroupPassword(gid) {
   const pwd = document.getElementById('newGroupPwd')?.value.trim();
   if (!pwd) { toast('请输入新密码', 'error'); return; }
-  try {
-    await rpc('update_group_password', { gid, password: pwd });
-    closeModal();
-    toast('密码已更新', 'success');
-  } catch(e) {
-    toast('操作失败: ' + e.message, 'error');
-  }
+  const g = state.groups.find(x => x.id === gid);
+  if (g) { g.password = pwd; saveData(); }
+  closeModal();
+  toast('密码已更新', 'success');
 }
 
 // ========== GROUP SCORE ==========
@@ -517,17 +476,15 @@ function openGroupScoreModal(gid) {
   setTimeout(() => document.getElementById('gsDelta')?.focus(), 100);
 }
 
-async function applyGroupScore(gid) {
+function applyGroupScore(gid) {
   const d = parseInt(document.getElementById('gsDelta')?.value) || 0;
-  try {
-    await rpc('update_group_score', { gid, delta: d });
-    await loadData();
-    closeModal();
-    renderAll();
-    toast('小组分' + (d >= 0 ? '+' : '') + d, 'success');
-  } catch(e) {
-    toast('操作失败: ' + e.message, 'error');
-  }
+  const g = state.groups.find(x => x.id === gid);
+  if (!g) return;
+  g.group_score = (g.group_score || 0) + d;
+  saveData();
+  closeModal();
+  renderAll();
+  toast('小组分' + (d >= 0 ? '+' : '') + d, 'success');
 }
 
 // ========== MEMBERS ==========
@@ -544,23 +501,23 @@ function openMemberModal(gid, mid) {
   setTimeout(() => document.getElementById('mName')?.focus(), 100);
 }
 
-async function saveMember(gid, mid) {
+function saveMember(gid, mid) {
   const name = document.getElementById('mName')?.value.trim();
   const score = parseInt(document.getElementById('mScore')?.value) || 0;
   if (!name) { toast('请输入姓名', 'error'); return; }
-  try {
-    if (mid) {
-      await rpc('update_member', { mid, mname: name, mscore: score });
-    } else {
-      await rpc('add_member', { gid, mname: name, mscore: score });
-    }
-    await loadData();
-    closeModal();
-    renderAll();
-    toast(mid ? '已更新' : '已添加', 'success');
-  } catch(e) {
-    toast('操作失败: ' + e.message, 'error');
+  const g = state.groups.find(x => x.id === gid);
+  if (!g) return;
+  if (mid) {
+    const m = g.members.find(x => x.id === mid);
+    if (m) { m.name = name; m.score = score; }
+  } else {
+    const newId = g.members.length > 0 ? Math.max(...g.members.map(m => m.id)) + 1 : 1;
+    g.members.push({ id: newId, name, score });
   }
+  saveData();
+  closeModal();
+  renderAll();
+  toast(mid ? '已更新' : '已添加', 'success');
 }
 
 function deleteMember(gid, mid) {
@@ -574,16 +531,13 @@ function deleteMember(gid, mid) {
   );
 }
 
-async function doDeleteMember(gid, mid) {
-  try {
-    await rpc('delete_member_func', { mid });
-    await loadData();
-    closeModal();
-    renderAll();
-    toast('已删除', 'success');
-  } catch(e) {
-    toast('删除失败: ' + e.message, 'error');
-  }
+function doDeleteMember(gid, mid) {
+  const g = state.groups.find(x => x.id === gid);
+  if (g) g.members = g.members.filter(m => m.id !== mid);
+  saveData();
+  closeModal();
+  renderAll();
+  toast('已删除', 'success');
 }
 
 function openScoreModal(gid, mid) {
@@ -600,17 +554,17 @@ function openScoreModal(gid, mid) {
   setTimeout(() => document.getElementById('sDelta')?.focus(), 100);
 }
 
-async function applyPersonalScore(gid, mid) {
+function applyPersonalScore(gid, mid) {
   const d = parseInt(document.getElementById('sDelta')?.value) || 0;
-  try {
-    await rpc('update_member_score', { mid, delta: d });
-    await loadData();
-    closeModal();
-    renderAll();
-    toast('积分' + (d >= 0 ? '+' : '') + d, 'success');
-  } catch(e) {
-    toast('操作失败: ' + e.message, 'error');
-  }
+  const g = state.groups.find(x => x.id === gid);
+  if (!g) return;
+  const m = g.members.find(x => x.id === mid);
+  if (!m) return;
+  m.score = m.score + d;
+  saveData();
+  closeModal();
+  renderAll();
+  toast('积分' + (d >= 0 ? '+' : '') + d, 'success');
 }
 
 // ========== EXPORT/IMPORT ==========
@@ -660,24 +614,12 @@ function importJSON(event) {
   const file = event.target.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = async function(e) {
+  reader.onload = function(e) {
     try {
       const data = JSON.parse(e.target.result);
       if (!Array.isArray(data)) { toast('数据格式错误', 'error'); return; }
-      await rpc('clear_all_data');
-      for (const g of data) {
-        const { data: newGroup } = await db.from('groups').insert({
-          name: g.name, password: 'import_' + Date.now(), group_score: g.group_score || 0
-        }).select();
-        if (newGroup && newGroup[0] && g.members) {
-          for (const m of g.members) {
-            await db.from('members').insert({
-              group_id: newGroup[0].id, name: m.name, score: m.score || 0
-            });
-          }
-        }
-      }
-      await loadData();
+      state.groups = data;
+      saveData();
       renderAll();
       toast('JSON 导入成功', 'success');
     } catch(err) {
@@ -693,16 +635,15 @@ function importCSV(event) {
   const file = event.target.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = async function(e) {
+  reader.onload = function(e) {
     try {
       const text = e.target.result.replace(/﻿/g, '');
       const lines = text.split('\n').filter(l => l.trim());
       if (lines.length < 2) { toast('CSV 文件为空', 'error'); return; }
 
-      await rpc('clear_all_data');
-
-      const groupsMap = {};
+      const groups = {};
       let currentGroup = null;
+      let gid = 1;
 
       for (let i = 1; i < lines.length; i++) {
         const cols = parseCSVLine(lines[i]);
@@ -710,25 +651,29 @@ function importCSV(event) {
         const [name, groupScore, memberName, memberScore] = cols;
 
         if (name) {
-          if (!groupsMap[name]) {
-            const { data: ng } = await db.from('groups').insert({
-              name, password: 'import_' + Date.now(), group_score: parseInt(groupScore) || 0
-            }).select();
-            if (ng && ng[0]) {
-              groupsMap[name] = { id: ng[0].id, members: [] };
-            }
+          if (!groups[name]) {
+            groups[name] = {
+              id: gid++,
+              name,
+              password: '123456',
+              group_score: parseInt(groupScore) || 0,
+              members: []
+            };
           }
-          currentGroup = groupsMap[name];
+          currentGroup = groups[name];
         }
 
         if (currentGroup && memberName) {
-          await db.from('members').insert({
-            group_id: currentGroup.id, name: memberName, score: parseInt(memberScore) || 0
+          currentGroup.members.push({
+            id: currentGroup.members.length + 1,
+            name: memberName,
+            score: parseInt(memberScore) || 0
           });
         }
       }
 
-      await loadData();
+      state.groups = Object.values(groups);
+      saveData();
       renderAll();
       toast('CSV 导入成功（共 ' + state.groups.length + ' 个小组）', 'success');
     } catch(err) {
@@ -926,21 +871,9 @@ function renderAll() {
 })();
 
 // ========== INIT ==========
-(async function() {
-  try {
-    // 检查 Supabase 库是否加载
-    if (typeof supabase === 'undefined') {
-      throw new Error('Supabase 库加载失败，请检查网络');
-    }
-    await loadData();
-  } catch(e) {
-    console.error('初始化失败:', e);
-    toast('连接服务器失败: ' + e.message, 'error');
-  } finally {
-    document.getElementById('loadingOverlay').style.display = 'none';
-    renderAll();
-  }
-})();
+loadData();
+document.getElementById('loadingOverlay').style.display = 'none';
+renderAll();
 </script>
 </body>
 </html>
